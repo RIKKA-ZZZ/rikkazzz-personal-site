@@ -296,6 +296,77 @@ function assessQualityWindow(intervals) {
   window.addEventListener('site-sceneviewportchange', () => { syncOcclusion(); scheduleGlass(); });
   window.addEventListener('site-qualitychange', () => scheduleGlass(40));
   document.addEventListener('visibilitychange', () => scheduleGlass(350));
+
+  // Decorative loops are paced to the display. On high-refresh screens every
+  // infinite animation keeps its keyframes and easing but advances on one shared
+  // grid of at least 55 steps per second, so the compositor skips the frames in
+  // between instead of recompositing the scene at 120-240 Hz. The animations stay
+  // on the compositor and keep following animation-play-state; finite UI
+  // transitions are untouched and remain at the full refresh rate.
+  const pacedTiming = new WeakMap();
+  let pacingStep = 0;
+  let pacingTimer = 0;
+  let measuringRefresh = false;
+
+  function paceAnimation(animation) {
+    const effect = animation.effect;
+    if (!effect || animation.playbackRate !== 1) return;
+    let original = pacedTiming.get(animation);
+    if (!original) {
+      const timing = effect.getTiming();
+      if (timing.iterations !== Infinity || !(timing.duration > 0) || timing.easing !== 'linear') return;
+      original = { duration: timing.duration, delay: timing.delay || 0, step: 0 };
+      pacedTiming.set(animation, original);
+    }
+    if (original.step !== pacingStep) {
+      original.step = pacingStep;
+      const steps = pacingStep ? Math.max(1, Math.round(original.duration / pacingStep)) : 0;
+      effect.updateTiming(steps
+        ? { duration: steps * pacingStep, easing: `steps(${steps}, end)` }
+        : { duration: original.duration, easing: 'linear', delay: original.delay });
+    }
+    if (!pacingStep || animation.startTime === null) return;
+    // Shift the delay by less than one step so every loop steps on the same frames.
+    const target = ((-(animation.startTime + original.delay) % pacingStep) + pacingStep) % pacingStep;
+    const offset = (effect.getTiming().delay || 0) - original.delay;
+    const drift = Math.abs(offset - target);
+    if (Math.min(drift, pacingStep - drift) > 0.05) effect.updateTiming({ delay: original.delay + target });
+  }
+  function pacePass() {
+    pacingTimer = 0;
+    if (!document.hidden) document.getAnimations().forEach(paceAnimation);
+  }
+  function schedulePace(delay = 0) {
+    if (!pacingTimer) pacingTimer = setTimeout(pacePass, delay);
+  }
+  function measureRefresh() {
+    if (measuringRefresh || document.hidden) return;
+    measuringRefresh = true;
+    const intervals = [];
+    let previous = 0;
+    requestAnimationFrame(function sampleRefresh(now) {
+      if (previous) intervals.push(now - previous);
+      previous = now;
+      if (intervals.length < 48 && !document.hidden) { requestAnimationFrame(sampleRefresh); return; }
+      measuringRefresh = false;
+      if (intervals.length < 48) return;
+      const interval = intervals.sort((a, b) => a - b)[intervals.length >> 1];
+      const stride = Math.max(1, Math.floor((1000 / interval + 2) / 55));
+      const step = stride > 1 ? interval * stride : 0;
+      if (Math.abs(step - pacingStep) > 0.5) pacingStep = step;
+      schedulePace();
+    });
+  }
+  document.addEventListener('animationstart', () => schedulePace());
+  window.addEventListener('site-animationstart', () => schedulePace());
+  // Resumed animations get a new start time on their next frame; realign then.
+  window.addEventListener('site-effectsvisibility', () => schedulePace(120));
+  window.addEventListener('site-qualitychange', () => schedulePace(120));
+  window.addEventListener('site-sceneviewportchange', () => schedulePace(120));
+  document.addEventListener('visibilitychange', () => { measureRefresh(); schedulePace(120); });
+  setInterval(() => schedulePace(), 2000);
+  measureRefresh();
+
   applyQuality();
   scheduleGlass(100);
   scheduleSample(5000);
