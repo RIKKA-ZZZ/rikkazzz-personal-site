@@ -205,7 +205,12 @@
     if (introMediaRequested) return;
     introMediaRequested = true;
 
-    if (!introVideo.hasAttribute('src') && introVideo.dataset.src) introVideo.src = introVideo.dataset.src;
+    if (!introVideo.hasAttribute('src') && introVideo.dataset.src) {
+      // Phones get a 9:16 centre crop or a 1080p cut instead of the 4K master.
+      const { srcPortrait, srcCompact, src } = introVideo.dataset;
+      introVideo.src = !mobileSceneQuery.matches ? src
+        : (window.innerHeight > window.innerWidth ? srcPortrait : srcCompact) || src;
+    }
     if (!introAudio.hasAttribute('src') && introAudio.dataset.src) introAudio.src = introAudio.dataset.src;
     introVideo.load();
     introAudio.load();
@@ -922,7 +927,7 @@
     entryScene.classList.add('is-launching');
     prepareWorldMedia();
 
-    if (reducedMotion.matches || mobileSceneQuery.matches) {
+    if (reducedMotion.matches) {
       revealScene(worldScene, 'world', entryScene);
       window.setTimeout(() => identityInput.focus({ preventScroll: true }), 0);
       return;
@@ -1499,6 +1504,7 @@
         pendingSurfaces.clear();
         pendingControls.clear();
       }
+      syncMotion();
     }
 
     // Observe lifecycle changes only, never the style attributes animated below.
@@ -1618,6 +1624,196 @@
       requestAnimationFrame(() => control.classList.add('is-activated'));
       window.setTimeout(() => control.classList.remove('is-activated'), 520);
     });
+
+    // Phones tilt the same depth layers and surfaces that a desktop pointer moves.
+    // The neutral pose follows the hand over a few seconds, so any comfortable
+    // holding angle reads as centre. Nothing listens or renders unless a phone
+    // scene is showing, the sensor reports data, and motion is allowed.
+    const motionStorageKey = 'nexus-motion-parallax';
+    const motionSupported = typeof window.DeviceOrientationEvent === 'function';
+    const motionNeedsPermission = motionSupported && typeof DeviceOrientationEvent.requestPermission === 'function';
+    const motionSurfaces = new Map(scenes.map((scene) => [scene, spatialSurfaces.filter((surface) => scene.contains(surface) && !surface.closest('.video-gallery-overlay'))]));
+    const motionTarget = { x: 0, y: 0 };
+    const motionCurrent = { x: 0, y: 0 };
+    let motionEnabled = true;
+    try { motionEnabled = localStorage.getItem(motionStorageKey) !== 'off'; } catch {}
+    let motionPermission = motionNeedsPermission ? 'unknown' : 'granted';
+    let motionSensor = 'unknown';
+    let motionListening = false;
+    let motionProbeTimer = 0;
+    let motionFrame = 0;
+    let motionLastFrame = 0;
+    let motionLastWrite = 0;
+    let motionBase = null;
+    let motionLast = null;
+    let motionFiltered = null;
+    let motionAnchor = null;
+    let motionAnchorAt = 0;
+    let motionEase = 110;
+    let motionScene = null;
+
+    const wrapDegrees = (value) => ((((value + 180) % 360) + 360) % 360) - 180;
+    const clampUnit = (value) => Math.max(-1, Math.min(1, value));
+
+    function motionAvailable() {
+      return motionSupported && motionSensor !== 'absent' && mobileSceneQuery.matches && !reducedMotion.matches;
+    }
+    function motionWanted() {
+      return motionAvailable() && motionEnabled && motionPermission === 'granted' && !document.hidden
+        && (currentScene === worldScene || currentScene === homeScene)
+        && !(currentScene === homeScene && !videoGallery.hidden);
+    }
+    function announceMotion() {
+      window.dispatchEvent(new CustomEvent('site-motionstate', {
+        detail: { available: motionAvailable(), on: motionEnabled && motionPermission === 'granted' },
+      }));
+    }
+    // The individual translate and rotate properties compose with each panel's static
+    // transform, and unlike custom properties they do not restyle every descendant.
+    // Only panels whose parent gives them perspective tilt; the rest shift with depth.
+    const motionTilting = new Map();
+    function writeMotion(scene, x, y) {
+      const resting = !x && !y;
+      depthLayers.get(scene)?.forEach(({ element, depth }) => {
+        element.style.translate = resting ? '' : `${(x * depth * 30).toFixed(2)}px ${(y * depth * 20).toFixed(2)}px`;
+      });
+      if (!motionTilting.has(scene)) {
+        motionTilting.set(scene, motionSurfaces.get(scene).filter((surface) => getComputedStyle(surface.parentElement).perspective !== 'none'));
+      }
+      const rx = -y * 2.6;
+      const ry = x * 3.6;
+      const angle = Math.hypot(rx, ry);
+      const rotate = angle < 0.01 ? '' : `${(rx / angle).toFixed(4)} ${(ry / angle).toFixed(4)} 0 ${angle.toFixed(2)}deg`;
+      motionTilting.get(scene).forEach((surface) => { surface.style.rotate = rotate; });
+    }
+    function stepMotion(now) {
+      motionFrame = 0;
+      const elapsed = motionLastFrame ? Math.min(64, now - motionLastFrame) : 16;
+      motionLastFrame = now;
+      const ease = 1 - Math.exp(-elapsed / motionEase);
+      motionCurrent.x += (motionTarget.x - motionCurrent.x) * ease;
+      motionCurrent.y += (motionTarget.y - motionCurrent.y) * ease;
+      const settled = Math.abs(motionTarget.x - motionCurrent.x) < 0.003 && Math.abs(motionTarget.y - motionCurrent.y) < 0.003;
+      if (settled) Object.assign(motionCurrent, motionTarget);
+      // At most ~60 writes a second, also on 120 Hz screens.
+      if (settled || now - motionLastWrite >= 14) {
+        motionLastWrite = now;
+        if (motionScene) writeMotion(motionScene, motionCurrent.x, motionCurrent.y);
+      }
+      if (!settled) motionFrame = requestAnimationFrame(stepMotion);
+      else motionLastFrame = 0;
+    }
+    function readOrientation(event) {
+      if (event.beta === null || event.gamma === null) return;
+      if (motionSensor !== 'live') {
+        motionSensor = 'live';
+        clearTimeout(motionProbeTimer);
+        announceMotion();
+      }
+      // Device angles to screen space: x toward the right edge, y toward the bottom.
+      const angle = ((screen.orientation?.angle ?? window.orientation ?? 0) + 360) % 360;
+      const { beta, gamma } = event;
+      const tilt = angle === 90 ? { x: beta, y: -gamma }
+        : angle === 270 ? { x: -beta, y: gamma }
+          : angle === 180 ? { x: -gamma, y: -beta }
+            : { x: gamma, y: beta };
+      // An Euler flip near upright jumps tens of degrees at once; re-centre instead of snapping.
+      if (motionLast && (Math.abs(wrapDegrees(tilt.x - motionLast.x)) > 40 || Math.abs(wrapDegrees(tilt.y - motionLast.y)) > 40)) {
+        motionBase = motionFiltered = motionAnchor = null;
+      }
+      motionLast = tilt;
+      // Low-pass the sensor so hand tremor neither moves the scene nor keeps it rendering.
+      if (!motionFiltered) motionFiltered = { ...tilt };
+      motionFiltered.x += wrapDegrees(tilt.x - motionFiltered.x) * 0.3;
+      motionFiltered.y += wrapDegrees(tilt.y - motionFiltered.y) * 0.3;
+      const now = performance.now();
+      if (!motionBase) motionBase = { ...motionFiltered };
+      if (!motionAnchor || Math.abs(wrapDegrees(motionFiltered.x - motionAnchor.x)) > 1.2 || Math.abs(wrapDegrees(motionFiltered.y - motionAnchor.y)) > 1.2) {
+        motionAnchor = { ...motionFiltered };
+        motionAnchorAt = now;
+      }
+      let x = clampUnit(wrapDegrees(motionFiltered.x - motionBase.x) / 16);
+      let y = clampUnit(wrapDegrees(motionFiltered.y - motionBase.y) / 16);
+      // Held still for a while: adopt this angle as the new centre and glide back once.
+      const recentre = now - motionAnchorAt > 2500 && (x || y);
+      if (recentre) {
+        motionBase = { ...motionFiltered };
+        motionAnchorAt = now;
+        x = y = 0;
+      }
+      if (!recentre && Math.abs(x - motionTarget.x) < 0.025 && Math.abs(y - motionTarget.y) < 0.025) return;
+      motionEase = recentre ? 420 : 110;
+      motionTarget.x = x;
+      motionTarget.y = y;
+      if (!motionFrame) motionFrame = requestAnimationFrame(stepMotion);
+    }
+    function syncMotion() {
+      const wanted = motionWanted();
+      if (motionScene && motionScene !== currentScene) {
+        // The previous scene is hidden now; return it to neutral without easing.
+        writeMotion(motionScene, 0, 0);
+        motionScene = null;
+        motionCurrent.x = motionCurrent.y = motionTarget.x = motionTarget.y = 0;
+      }
+      if (wanted) motionScene = currentScene;
+      if (wanted && !motionListening) {
+        motionListening = true;
+        motionBase = motionLast = motionFiltered = motionAnchor = null;
+        window.addEventListener('deviceorientation', readOrientation);
+        if (motionSensor === 'unknown') {
+          motionProbeTimer = window.setTimeout(() => {
+            if (motionSensor !== 'unknown') return;
+            motionSensor = 'absent';
+            syncMotion();
+          }, 2400);
+        }
+      } else if (!wanted && motionListening) {
+        motionListening = false;
+        window.removeEventListener('deviceorientation', readOrientation);
+        clearTimeout(motionProbeTimer);
+        motionTarget.x = motionTarget.y = 0;
+        motionEase = 420;
+        if (motionScene && !motionFrame) motionFrame = requestAnimationFrame(stepMotion);
+      }
+      root.classList.toggle('is-motion-parallax', wanted);
+      announceMotion();
+    }
+    function requestMotionPermission(enable) {
+      if (!motionNeedsPermission || motionPermission === 'granted') return;
+      // iOS asks once per page and only inside a tap; the caller is a click handler.
+      DeviceOrientationEvent.requestPermission().then((state) => {
+        motionPermission = state === 'granted' ? 'granted' : 'denied';
+        if (enable && motionPermission === 'granted') setMotionEnabled(true);
+        else syncMotion();
+      }).catch(() => {
+        motionPermission = 'denied';
+        syncMotion();
+      });
+    }
+    function setMotionEnabled(enabled) {
+      motionEnabled = enabled;
+      try { localStorage.setItem(motionStorageKey, enabled ? 'on' : 'off'); } catch {}
+      syncMotion();
+    }
+    window.addEventListener('site-motiontoggle', () => {
+      if (motionNeedsPermission && motionPermission !== 'granted') requestMotionPermission(true);
+      else setMotionEnabled(!motionEnabled);
+    });
+    startExperienceButton.addEventListener('click', () => {
+      if (mobileSceneQuery.matches && motionEnabled && !reducedMotion.matches) requestMotionPermission(false);
+    });
+    mobileSceneQuery.addEventListener('change', () => { motionTilting.clear(); syncMotion(); });
+    window.addEventListener('orientationchange', () => { motionBase = motionFiltered = motionAnchor = null; });
+    // Chromium also exposes requestPermission and grants it without a tap; Safari
+    // rejects an untapped request, which leaves its later in-tap prompt unaffected.
+    if (motionNeedsPermission && mobileSceneQuery.matches && motionEnabled) {
+      DeviceOrientationEvent.requestPermission().then((state) => {
+        if (state !== 'granted' || motionPermission === 'granted') return;
+        motionPermission = 'granted';
+        syncMotion();
+      }).catch(() => {});
+    }
+
     syncEffects();
   }
 
