@@ -1,22 +1,30 @@
 /* Mobile keeps the desktop's spatial composition inside a native scroll viewport. */
 .scene-explorer[hidden] { display: none !important; }
+/* Phones keep the desktop's look as a still frame. Transitions and one-shot
+   entrances play; performance.js holds every infinite loop on one representative
+   frame, so nothing composites continuously. Live backdrop blur stays off: the
+   cached glass in performance.js paints the frosted material instead. */
 html[data-mobile-scene="true"] #app *,
 html[data-mobile-scene="true"] #app *::before,
 html[data-mobile-scene="true"] #app *::after {
-  animation: none !important;
-  transition: none !important;
   will-change: auto !important;
   transform-style: flat !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-html[data-mobile-scene="true"] .scene { perspective: none !important; }
-html[data-mobile-scene="true"] :is(.surface-scan, .spatial-depth-field, .entry-particles, .entry-orbit, .ambient-orbit, .clock-halo, .sound-switch-pulse, .field-scan, .identity-focus-shade) { display: none !important; }
-html[data-mobile-scene="true"] :is(.world-background, .sao-window, .hud-glass, .hud-widget, .identity-composition, .home-workspace, .video-card, .video-gallery-window) { filter: none !important; }
-html[data-mobile-scene="true"] :is(.sao-window, .hud-glass)::before { filter: none !important; }
-html[data-mobile-scene="true"] :is(.home-depth, .world-vignette)::after,
+html[data-mobile-scene="true"] .scene:not(.entry-scene) { perspective: none !important; }
+html[data-mobile-scene="true"] :is(.surface-scan, .sound-switch-pulse) { display: none !important; }
+/* Decoration that balanced touch mode drops, restored as still frames. */
+html[data-mobile-scene="true"] body[data-performance] :is(.spatial-depth-field, .entry-particles i:nth-child(n + 4), .ambient-orbit-outer, .ambient-orbit-middle) { display: revert; }
+html[data-mobile-scene="true"] :is(.video-card, .video-gallery-window) { filter: none !important; }
 html[data-mobile-scene="true"] .world-background::after { display: none; }
 html[data-mobile-scene="true"] .quality-control { display: none; }
+/* Device tilt (app.js) moves these through the translate and rotate properties, which
+   neither inherit nor touch the static transforms below. Their own layers mean a tilt
+   only re-composites them instead of repainting the stage. */
+html.is-motion-parallax[data-mobile-scene="true"] #app .mobile-scene-stage :is([data-depth], .sao-window, .hud-glass, .hud-widget, .player-vitals) {
+  will-change: transform, translate, rotate !important;
+}
 html[data-mobile-scene="true"] .theme-switch { top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); min-height: 44px; }
 html[data-mobile-scene="true"] .sound-switch { top: max(12px, env(safe-area-inset-top)); right: max(86px, calc(env(safe-area-inset-right) + 74px)); width: 44px; height: 44px; }
 html[data-mobile-scene="true"] .theme-switch-label { display: none; }
@@ -27,21 +35,40 @@ html[data-mobile-scene="true"][data-theme="dark"] .theme-switch-track i { transf
 html[data-mobile-scene="true"] .scene.is-gallery-open ~ .scene-explorer { display: none; }
 html[data-mobile-scene="true"] .mobile-scene-viewport {
   position: absolute;
-  inset: 0 0 calc(148px + env(safe-area-inset-bottom));
+  inset: 0 0 var(--explorer-reserve);
   overflow: auto;
   overscroll-behavior: none;
   touch-action: pan-x pan-y pinch-zoom;
   scrollbar-width: none;
-  background: var(--scene-base);
+}
+html[data-mobile-scene="true"] { --explorer-reserve: calc(70px + env(safe-area-inset-bottom)); }
+/* A pre-blurred thumbnail of the world, so letterboxing reads as the same sky. */
+html[data-mobile-scene="true"] .mobile-scene-ambient {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 46%, transparent 30%, color-mix(in srgb, var(--scene-base) 58%, transparent) 100%),
+    url("./assets/mobile-ambient.webp") center / cover no-repeat,
+    var(--scene-base);
+}
+html[data-mobile-scene="true"][data-theme="dark"] .mobile-scene-ambient {
+  background:
+    radial-gradient(ellipse at 50% 46%, transparent 24%, color-mix(in srgb, var(--scene-base) 72%, transparent) 100%),
+    url("./assets/mobile-ambient-dark.webp") center / cover no-repeat,
+    var(--scene-base);
 }
 html[data-mobile-scene="true"] .mobile-scene-viewport::-webkit-scrollbar { display: none; }
-html[data-mobile-scene="true"] .mobile-scene-spacer { position: relative; margin-inline: auto; overflow: hidden; }
+html[data-mobile-scene="true"] .mobile-scene-spacer {
+  position: relative; margin-inline: auto; overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--prism-cyan) 22%, transparent), 0 18px 46px rgba(2, 14, 30, 0.32);
+}
 html[data-mobile-scene="true"] .mobile-scene-stage { position: absolute; left: 0; top: 0; width: 1280px; height: 900px; transform-origin: 0 0; }
-html[data-mobile-scene="true"] .mobile-scene-stage .world-background { inset: 0; transform: none; }
+html[data-mobile-scene="true"] .mobile-scene-stage .world-background { inset: -18px; transform: none; }
 html[data-mobile-scene="true"][data-theme="dark"] body.is-dark-world-media-ready .mobile-scene-stage .world-background { background-image: url("./assets/world-background-dark.webp"); }
 html[data-mobile-scene="true"] .mobile-scene-stage :is(.home-header, .world-header) {
   position: absolute; left: 260px; top: 60px; width: 760px; min-height: 76px;
-  display: grid; grid-template-columns: 1fr auto 1fr; padding: 12px 22px; transform: none;
+  display: grid; grid-template-columns: 1fr auto 1fr; padding: 12px 22px;
+  transform: none;
 }
 html[data-mobile-scene="true"] :is(.home-title, .world-location) { display: grid; }
 html[data-mobile-scene="true"] .world-clock strong { font-size: 20px; }
@@ -49,11 +76,12 @@ html[data-mobile-scene="true"] .world-clock span { font-size: 12px; }
 html[data-mobile-scene="true"] .user-chip { min-height: 56px; font-size: 20px; }
 html[data-mobile-scene="true"] .home-workspace {
   position: absolute; inset: 245px auto auto 220px; width: 950px;
-  display: grid; grid-template-columns: 640px 250px; gap: 60px; align-items: center; transform: none; perspective: none;
+  display: grid; grid-template-columns: 640px 250px; gap: 60px; align-items: center;
+  transform: none; perspective: 1300px;
 }
 html[data-mobile-scene="true"] .content-window {
   width: 640px; height: 540px; min-height: 0; padding: 88px 80px 32px;
-  overflow: visible; transform: none;
+  overflow: visible; transform: rotateY(1.2deg);
 }
 html[data-mobile-scene="true"] .content-view { max-height: 420px; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
 html[data-mobile-scene="true"] .view-heading { display: grid; grid-template-columns: 1fr 180px; column-gap: 16px; margin-bottom: 24px; }
@@ -65,7 +93,7 @@ html[data-mobile-scene="true"] .memory-list strong { font-size: 22px; line-heigh
 html[data-mobile-scene="true"] .memory-list small { font-size: 14px; }
 html[data-mobile-scene="true"] .memory-list time { grid-column: auto; font-size: 12px; }
 html[data-mobile-scene="true"] .archive-space-link { min-height: 56px; padding-inline: 10px; font-size: 16px; white-space: nowrap; }
-html[data-mobile-scene="true"] .profile-window { display: block; align-self: end; margin-bottom: 20px; width: 250px; min-height: 350px; padding: 62px 24px 24px; transform: none; }
+html[data-mobile-scene="true"] .profile-window { display: block; align-self: end; margin-bottom: 20px; width: 250px; min-height: 350px; padding: 62px 24px 24px; transform: rotateY(-2deg); }
 html[data-mobile-scene="true"] .profile-window > strong { font-size: 32px; }
 html[data-mobile-scene="true"] .profile-window > span { font-size: 14px; }
 html[data-mobile-scene="true"] .profile-window dl { font-size: 16px; }
@@ -86,7 +114,7 @@ html[data-mobile-scene="true"] .identity-profile p { font-size: 21px; line-heigh
 html[data-mobile-scene="true"] .contact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html[data-mobile-scene="true"] .contact-link { min-height: 76px; }
 html[data-mobile-scene="true"] .contact-link strong { font-size: 19px; }
-html[data-mobile-scene="true"] .player-vitals { top: 158px; left: 42px; width: 230px; transform: none; opacity: 0.85; }
+html[data-mobile-scene="true"] .player-vitals { top: 158px; left: 42px; width: 230px; opacity: 0.85; transform: perspective(900px) rotateY(4deg); transform-origin: left center; }
 html[data-mobile-scene="true"] .ambient-interface { inset: 150px 44px 80px; opacity: 0.7; }
 html[data-mobile-scene="true"] .ambient-readout { display: flex; }
 html[data-mobile-scene="true"] .ambient-pods { display: none; }
@@ -112,10 +140,10 @@ html[data-mobile-scene="true"] .identity-composition.is-welcome .welcome-window 
 html[data-mobile-scene="true"] .welcome-window h2 { font-size: 48px; }
 html[data-mobile-scene="true"] .enter-world-button { min-height: 68px; font-size: 20px; }
 html[data-mobile-scene="true"] .system-hud-desktop { inset: 155px 40px 65px; }
-html[data-mobile-scene="true"] .widget-session { display: block; left: 0; top: 0; width: 230px; transform: none; }
+html[data-mobile-scene="true"] .widget-session { display: block; left: 0; top: 0; width: 230px; transform: rotateZ(var(--widget-rotate, 0deg)); }
 html[data-mobile-scene="true"] .widget-performance { display: none; }
-html[data-mobile-scene="true"] .widget-rings { display: block; bottom: 0; left: 0; transform: none; }
-html[data-mobile-scene="true"] .widget-network { display: block; top: 40px; right: 0; transform: none; }
+html[data-mobile-scene="true"] .widget-rings { display: block; bottom: 0; left: 0; transform: rotateZ(var(--widget-rotate, 0deg)); }
+html[data-mobile-scene="true"] .widget-network { display: block; top: 40px; right: 0; transform: rotateZ(var(--widget-rotate, 0deg)); }
 html[data-mobile-scene="true"] .widget-device { display: none; }
 html[data-mobile-scene="true"] .hud-quick-actions { top: 12px; right: 12px; transform: none; }
 
@@ -131,36 +159,42 @@ html[data-mobile-scene="true"] .video-gallery-close { position: fixed; top: max(
 html[data-mobile-scene="true"] .video-card { transform: none; filter: none; }
 
 .scene-explorer {
-  position: fixed; z-index: 45; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
-  bottom: max(10px, env(safe-area-inset-bottom)); max-width: 480px; margin-inline: auto;
+  position: fixed; z-index: 45; left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom)); max-width: 520px; margin-inline: auto;
+  display: flex; align-items: center; gap: 4px; height: 54px; padding: 0 6px;
   color: var(--ink); background: var(--panel-background-strong); border: 1px solid var(--panel-inner-edge);
-  border-radius: 16px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(2, 24, 46, 0.18);
+  border-radius: 18px; box-shadow: 0 6px 24px rgba(2, 24, 46, 0.18), inset 0 1px rgba(255, 255, 255, 0.16);
 }
-.explorer-heading { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 7px; }
-.explorer-heading > span { font: 600 10px var(--display); letter-spacing: 0.1em; color: var(--sky-deep); }
-.explorer-heading small { font: 11px var(--zh); opacity: 0.7; }
-.explorer-row { display: flex; align-items: center; gap: 14px; }
-.explorer-map { flex: 0 0 94px; width: 94px; height: 67px; position: relative; padding: 0; overflow: hidden; border: 1px solid var(--panel-inner-edge); border-radius: 5px; background: var(--scene-base); }
-.explorer-map i { position: absolute; border: 1px solid var(--prism-cyan); background: color-mix(in srgb, var(--prism-cyan) 12%, transparent); opacity: 0.6; }
-.map-header { left: 19px; top: 4px; width: 55px; height: 6px; }
-.map-nav { left: 6px; top: 26px; width: 5px; height: 20px; }
-.map-main { left: 16px; top: 18px; width: 46px; height: 38px; }
-.map-profile { left: 66px; top: 31px; width: 18px; height: 24px; }
-.map-viewport { position: absolute; left: 0; top: 0; border: 1px solid var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); pointer-events: none; }
-.explorer-actions { flex: 1; min-width: 0; }
-.explorer-zoom, .explorer-jumps { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.explorer-zoom output { font: 12px var(--display); letter-spacing: 0.08em; }
+/* A prism edge like the HUD panels; skipped where masks cannot cut out the fill. */
+@supports (mask-composite: exclude) {
+  .scene-explorer::before {
+    content: ""; position: absolute; inset: -1px; border: 1px solid transparent; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(90deg, var(--prism-cyan), transparent 30%, transparent 70%, var(--prism-magenta)) border-box;
+    mask: linear-gradient(#000 0 0) padding-box exclude, linear-gradient(#000 0 0);
+    opacity: 0.55;
+  }
+}
 .scene-explorer button { cursor: pointer; color: inherit; touch-action: manipulation; }
-.explorer-actions button { min-width: 44px; min-height: 44px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; font: 12px var(--zh); }
-.explorer-zoom button { font-size: 24px; line-height: 1; }
-.explorer-actions button:active { background: color-mix(in srgb, var(--prism-cyan) 18%, transparent); }
-.explorer-actions button:disabled { opacity: 0.3; }
-.scene-explorer button:focus-visible { outline: 2px solid var(--prism-cyan); outline-offset: 2px; }
-@media (max-height: 500px) {
-  html[data-mobile-scene="true"] .mobile-scene-viewport { bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .scene-explorer { padding: 6px 12px; }
-  .explorer-heading, .explorer-map { display: none; }
-  .explorer-actions { display: flex; gap: 16px; justify-content: space-between; }
-  .explorer-zoom { gap: 6px; }
-  .explorer-jumps { flex: 1; }
+.explorer-map { display: none; flex: 0 0 58px; width: 58px; height: 41px; position: relative; padding: 0; overflow: hidden; border: 1px solid var(--panel-inner-edge); border-radius: 6px; background: var(--scene-base); }
+.explorer-map i { position: absolute; border: 1px solid var(--prism-cyan); background: color-mix(in srgb, var(--prism-cyan) 12%, transparent); opacity: 0.6; }
+.map-header { left: 20.3%; top: 6%; width: 58.5%; height: 9%; }
+.map-nav { left: 6.4%; top: 38.8%; width: 5.3%; height: 29.9%; }
+.map-main { left: 17%; top: 26.9%; width: 48.9%; height: 56.7%; }
+.map-profile { left: 70.2%; top: 46.3%; width: 19.1%; height: 35.8%; }
+.map-viewport { position: absolute; left: 0; top: 0; border: 1px solid var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); pointer-events: none; }
+.explorer-zoom, .explorer-jumps { display: flex; align-items: center; }
+.explorer-jumps { flex: 1; justify-content: space-around; padding-left: 4px; border-left: 1px solid var(--panel-inner-edge); }
+.explorer-zoom output { min-width: 34px; text-align: center; font: 11px var(--display); letter-spacing: 0.04em; opacity: 0.8; }
+.scene-explorer :is(.explorer-zoom, .explorer-jumps) button, .explorer-motion {
+  min-width: 40px; min-height: 44px; padding: 3px 6px; border: 0; border-radius: 10px; background: transparent; font: 12px var(--zh);
 }
+.explorer-zoom button { font-size: 22px; line-height: 1; }
+.explorer-motion { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 44px; font-size: 10px; opacity: 0.55; }
+.explorer-motion[hidden] { display: none; }
+.explorer-motion svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.explorer-motion[aria-pressed="true"] { opacity: 1; color: var(--prism-cyan); }
+.scene-explorer button:active { background: color-mix(in srgb, var(--prism-cyan) 18%, transparent); }
+.scene-explorer button:disabled { opacity: 0.3; }
+.scene-explorer button:focus-visible { outline: 2px solid var(--prism-cyan); outline-offset: 2px; }
+@media (min-width: 430px) { .explorer-map { display: block; } }
+@media (max-width: 359px) { .explorer-zoom output { display: none; } }

@@ -332,9 +332,53 @@ function assessQualityWindow(intervals) {
     const drift = Math.abs(offset - target);
     if (Math.min(drift, pacingStep - drift) > 0.05) effect.updateTiming({ delay: original.delay + target });
   }
+  // Phones keep every decorative loop as a still frame instead of hiding it. Each
+  // infinite animation is paused once on a representative frame; transitions and
+  // one-shot entrances still play. A paused loop requests no frames, so a phone
+  // composites only while the visitor scrolls, zooms, taps or tilts.
+  const frozenLoops = new Set();
+  // Phase within one iteration. Mid-cycle suits most loops (pulses at their
+  // brightest, the title glitch hidden, the boundary node mid-line); sweeps and
+  // scans rest outside their panels rather than as a stuck highlight.
+  const stillPhase = {
+    'entry-atmosphere': 0,
+    'entry-button-scan': 0,
+    'entry-title-scan': 0,
+    'surface-light-pass': 0,
+    'meter-light-pass': 0,
+  };
+  function freezeLoop(animation) {
+    const effect = animation.effect;
+    if (!effect || frozenLoops.has(animation)) return;
+    const { iterations, duration, delay = 0 } = effect.getTiming();
+    if (iterations !== Infinity || !(duration > 0)) return;
+    frozenLoops.add(animation);
+    const name = animation.animationName || animation.id || '';
+    animation.pause();
+    // Positive delays are waited out; negative ones are deliberate phase offsets.
+    animation.currentTime = Math.max(delay, 0) + duration * (name in stillPhase ? stillPhase[name] : 0.5);
+  }
+  function freezePass() {
+    if (!mobileScene.matches) return;
+    document.getAnimations().forEach(freezeLoop);
+    frozenLoops.forEach((animation) => { if (animation.playState === 'idle') frozenLoops.delete(animation); });
+  }
+  function releaseLoops() {
+    frozenLoops.forEach((animation) => { if (animation.playState === 'paused') animation.play(); });
+    frozenLoops.clear();
+  }
+  // Freeze newly shown scenes inside the mutation's microtask, before they paint.
+  new MutationObserver(freezePass).observe(body, { attributes: true, attributeFilter: ['data-scene', 'class'] });
+  document.querySelectorAll('.scene, #identity-composition, #vfx-gallery').forEach((element) => {
+    new MutationObserver(freezePass).observe(element, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  });
+  mobileScene.addEventListener('change', () => { if (mobileScene.matches) freezePass(); else releaseLoops(); });
+
   function pacePass() {
     pacingTimer = 0;
-    if (!document.hidden) document.getAnimations().forEach(paceAnimation);
+    if (document.hidden) return;
+    if (mobileScene.matches) freezePass();
+    else document.getAnimations().forEach(paceAnimation);
   }
   function schedulePace(delay = 0) {
     if (!pacingTimer) pacingTimer = setTimeout(pacePass, delay);
@@ -357,7 +401,11 @@ function assessQualityWindow(intervals) {
       schedulePace();
     });
   }
-  document.addEventListener('animationstart', () => schedulePace());
+  document.addEventListener('animationstart', (event) => {
+    // Freeze synchronously so a loop that just started shows at most one frame.
+    if (mobileScene.matches) event.target.getAnimations({ subtree: true }).forEach(freezeLoop);
+    else schedulePace();
+  });
   window.addEventListener('site-animationstart', () => schedulePace());
   // Resumed animations get a new start time on their next frame; realign then.
   window.addEventListener('site-effectsvisibility', () => schedulePace(120));
@@ -366,6 +414,7 @@ function assessQualityWindow(intervals) {
   document.addEventListener('visibilitychange', () => { measureRefresh(); schedulePace(120); });
   setInterval(() => schedulePace(), 2000);
   measureRefresh();
+  freezePass();
 
   applyQuality();
   scheduleGlass(100);

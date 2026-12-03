@@ -14,21 +14,27 @@
   toolbar.className = 'scene-explorer';
   toolbar.setAttribute('aria-label', '场景浏览');
   toolbar.hidden = true;
+  // One compact row keeps most of the screen for the scene itself.
   toolbar.innerHTML = `
-    <div class="explorer-heading"><span>PERSONAL REALITY</span><small>拖动探索 · 点击交互</small></div>
-    <div class="explorer-row">
-      <button class="explorer-map" type="button" aria-label="查看整个场景" title="总览">
-        <i class="map-header"></i><i class="map-nav"></i><i class="map-main"></i><i class="map-profile"></i><b class="map-viewport"></b>
-      </button>
-      <div class="explorer-actions">
-        <div class="explorer-zoom"><button type="button" data-explore="out" aria-label="缩小场景">−</button><output aria-label="场景缩放比例">65%</output><button type="button" data-explore="in" aria-label="放大场景">+</button></div>
-        <div class="explorer-jumps"><button type="button" data-explore="overview">总览</button><button type="button" data-explore="main">主体</button><button type="button" data-explore="side">资料</button></div>
-      </div>
-    </div>`;
+    <button class="explorer-map" type="button" aria-label="查看整个场景" title="总览">
+      <i class="map-header"></i><i class="map-nav"></i><i class="map-main"></i><i class="map-profile"></i><b class="map-viewport"></b>
+    </button>
+    <div class="explorer-zoom"><button type="button" data-explore="out" aria-label="缩小场景">−</button><output aria-label="场景缩放比例">65%</output><button type="button" data-explore="in" aria-label="放大场景">+</button></div>
+    <div class="explorer-jumps"><button type="button" data-explore="overview">总览</button><button type="button" data-explore="main">主体</button><button type="button" data-explore="side">资料</button></div>
+    <button class="explorer-motion" type="button" data-explore="motion" aria-pressed="false" aria-label="体感视差：倾斜手机，场景随之移动" title="体感视差" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7.5" y="3" width="9" height="18" rx="2"></rect><path d="M3.5 8.5a9 9 0 0 0 0 7M20.5 8.5a9 9 0 0 1 0 7"></path></svg><span>体感</span>
+    </button>`;
   app.append(toolbar);
   const zoomLabel = toolbar.querySelector('output');
+  const mapButton = toolbar.querySelector('.explorer-map');
   const viewportIndicator = toolbar.querySelector('.map-viewport');
   const sideButton = toolbar.querySelector('[data-explore="side"]');
+  const motionButton = toolbar.querySelector('[data-explore="motion"]');
+  // app.js owns the tilt sensor; this button only reflects and toggles it.
+  window.addEventListener('site-motionstate', ({ detail }) => {
+    motionButton.hidden = !detail.available;
+    motionButton.setAttribute('aria-pressed', String(detail.on));
+  });
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
   function mainTarget(record) {
@@ -40,8 +46,8 @@
     if (!enabled || !activeRecord || toolbar.hidden) return;
     const { viewport, scale } = activeRecord;
     zoomLabel.value = `${Math.round(scale * 100)}%`;
-    const mapWidth = 92;
-    const mapHeight = 65;
+    const mapWidth = mapButton.clientWidth;
+    const mapHeight = mapButton.clientHeight;
     viewportIndicator.style.width = `${Math.min(1, viewport.clientWidth / (width * scale)) * mapWidth}px`;
     viewportIndicator.style.height = `${Math.min(1, viewport.clientHeight / (height * scale)) * mapHeight}px`;
     viewportIndicator.style.transform = `translate(${viewport.scrollLeft / (width * scale) * mapWidth}px, ${viewport.scrollTop / (height * scale) * mapHeight}px)`;
@@ -126,8 +132,12 @@
         });
         spacer.append(stage);
         viewport.append(spacer);
-        scene.prepend(viewport);
-        const record = { scene, viewport, spacer, stage, markers, scale: 1, initialized: false };
+        // A pre-blurred copy of the world fills whatever the stage leaves uncovered.
+        const ambient = document.createElement('div');
+        ambient.className = 'mobile-scene-ambient';
+        ambient.setAttribute('aria-hidden', 'true');
+        scene.prepend(ambient, viewport);
+        const record = { scene, viewport, spacer, stage, markers, ambient, scale: 1, initialized: false };
         records.push(record);
         viewport.addEventListener('scroll', queueMap, { passive: true });
         // Native touch scrolling cancels clicks after a drag and retains pinch zoom.
@@ -169,9 +179,10 @@
       syncScene();
     } else {
       toolbar.hidden = true;
-      records.forEach(({ viewport, markers }) => {
+      records.forEach(({ viewport, markers, ambient }) => {
         markers.forEach(({ element, marker }) => { marker.replaceWith(element); });
         viewport.remove();
+        ambient.remove();
       });
       records.length = 0;
       activeRecord = undefined;
@@ -181,6 +192,7 @@
   toolbar.addEventListener('click', event => {
     if (!activeRecord) return;
     const action = event.target.closest('[data-explore]')?.dataset.explore;
+    if (action === 'motion') { window.dispatchEvent(new Event('site-motiontoggle')); return; }
     if (action === 'in' || action === 'out') setScale(activeRecord, activeRecord.scale + (action === 'in' ? 0.1 : -0.1));
     if (action === 'overview' || event.target.closest('.explorer-map')) overview(activeRecord);
     if (action === 'main') focusTarget(activeRecord, mainTarget(activeRecord), true);
