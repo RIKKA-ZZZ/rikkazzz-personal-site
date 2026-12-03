@@ -1455,6 +1455,8 @@
           drift.id = 'spatial-drift';
           arrive.cancel();
           record.animations = [drift];
+          // Script animations raise no animationstart; let the frame pacer adopt it now.
+          window.dispatchEvent(new Event('site-animationstart'));
         };
       });
     }
