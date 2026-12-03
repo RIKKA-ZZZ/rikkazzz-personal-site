@@ -98,7 +98,7 @@
     system: ['./assets/audio/NotifySystem.wav', 0.26],
     warning: ['./assets/audio/NotifyWarning.wav', 0.38],
     panel: ['./assets/audio/PopupMenu.wav', 0.3],
-    panelOpen: ['./sd/PopupPanel.wav', 0.24],
+    panelOpen: ['./assets/audio/PopupPanel.wav', 0.24],
     ready: ['./assets/audio/ProgramReady.wav', 0.36],
     launch: ['./assets/audio/ProgramStart.wav', 0.34],
     dismiss: ['./assets/audio/DismissLauncher.wav', 0.28],
