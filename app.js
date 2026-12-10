@@ -5,6 +5,7 @@
   const entryScene = document.getElementById('entry-scene');
   const startExperienceButton = document.getElementById('start-experience');
   const introScene = document.getElementById('intro-scene');
+  const introWave = document.getElementById('intro-wave');
   const introVideo = document.getElementById('intro-video');
   const introAudio = document.getElementById('intro-audio');
   const worldScene = document.getElementById('world-scene');
@@ -60,6 +61,7 @@
   const sceneFadeDuration = balancedPerformanceMode ? 380 : 920;
   const sceneMaterializeDuration = balancedPerformanceMode ? 720 : 2200;
   const sceneFocusDelay = balancedPerformanceMode ? 440 : 1380;
+  const introExitDuration = 460;
 
   body.dataset.performance = balancedPerformanceMode ? 'balanced' : 'full';
 
@@ -149,7 +151,10 @@
   let introLastAudioSeekAt = -Infinity;
   let introSyncTimer;
   let introLoadFallbackTimer;
-  let introTransitionStarted = false;
+  let introFrameCallback = 0;
+  let introRevealAnimations = [];
+  let cancelLiquidReveal;
+  let introWaveCue;
   let introMediaRequested = false;
   let worldMediaRequested = false;
   let enteringHome = false;
@@ -273,6 +278,8 @@
     updateSoundButton();
     if (activeScene === 'intro') {
       if (!soundEnabled) {
+        introWaveCue?.dispose();
+        introWaveCue = undefined;
         pauseIntroAudio('off');
       } else if (introMediaRequested) {
         introAudioUnavailable = false;
@@ -724,7 +731,7 @@
   syncRenderTelemetry();
   mobileSceneQuery.addEventListener('change', syncRenderTelemetry);
 
-  function revealScene(nextScene, nextName, currentScene) {
+  function revealScene(nextScene, nextName, currentScene, fadeDuration = sceneFadeDuration) {
     nextScene.inert = false;
     nextScene.classList.add('is-active', 'is-underlay', 'is-materializing');
     nextScene.setAttribute('aria-hidden', 'false');
@@ -744,7 +751,7 @@
       nextScene.classList.remove('is-materializing', 'is-materialized');
     }, reducedMotion.matches ? 0 : sceneMaterializeDuration);
 
-    const delay = reducedMotion.matches ? 0 : sceneFadeDuration;
+    const delay = reducedMotion.matches ? 0 : fadeDuration;
     window.setTimeout(() => {
       currentScene.classList.remove('is-active', 'is-dissolving');
       currentScene.setAttribute('aria-hidden', 'true');
@@ -780,6 +787,7 @@
 
   function canPlayIntroAudio() {
     return activeScene === 'intro' && !introFinished && soundEnabled && !introAudioUnavailable
+      && introScene.classList.contains('is-video-ready')
       && !document.hidden && introVideoStarted && !introVideoWaiting
       && !introVideo.paused && !introVideo.seeking && introVideo.readyState >= 3
       && performance.now() - introLastVideoProgressAt < 600;
@@ -875,38 +883,119 @@
     });
   }
 
-  function startIntroTransition() {
-    if (introTransitionStarted) return;
-    introTransitionStarted = true;
+  function clearIntroReveal() {
+    cancelLiquidReveal?.();
+    cancelLiquidReveal = undefined;
+    window.openingLiquidGlass?.releaseGather();
+    const animations = introRevealAnimations;
+    introRevealAnimations = [];
+    animations.forEach((animation) => animation.cancel());
+    introWave.hidden = true;
+    introScene.classList.remove('is-revealing');
+  }
+
+  function hideEntryAfterReveal() {
+    entryScene.classList.remove('is-active', 'is-launching');
+    entryScene.setAttribute('aria-hidden', 'true');
+    entryScene.inert = true;
+  }
+
+  function introOrigin() {
+    const arrow = startExperienceButton.querySelector('.entry-start-arrow').getBoundingClientRect();
+    return { x: arrow.left + arrow.width / 2, y: arrow.top + arrow.height / 2 };
+  }
+
+  function revealIntroFrame() {
+    introFrameCallback = 0;
+    if (introFinished || activeScene !== 'intro' || introScene.classList.contains('is-video-ready')) return;
     window.clearTimeout(introLoadFallbackTimer);
 
-    const launchRevealDelay = balancedPerformanceMode ? 90 : 320;
-    const launchFadeDuration = balancedPerformanceMode ? 360 : sceneFadeDuration;
-    window.setTimeout(() => {
-      entryScene.classList.add('is-dissolving');
-      introScene.classList.remove('is-underlay');
-    }, launchRevealDelay);
+    const { x, y } = introOrigin();
+    const radius = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)) + 48);
 
-    window.setTimeout(() => {
-      entryScene.classList.remove('is-active', 'is-launching', 'is-dissolving');
-      entryScene.setAttribute('aria-hidden', 'true');
-      entryScene.inert = true;
-    }, launchRevealDelay + launchFadeDuration);
+    introScene.classList.add('is-video-ready');
+    introScene.classList.remove('is-underlay');
+    entryScene.inert = true;
+    body.dataset.scene = 'intro';
+
+    try {
+      cancelLiquidReveal = window.openingLiquidGlass?.reveal({ x, y }, () => {
+        cancelLiquidReveal = undefined;
+        hideEntryAfterReveal();
+      });
+    } catch {
+      window.openingLiquidGlass?.releaseGather();
+    }
+    if (cancelLiquidReveal) {
+      introWaveCue?.start();
+      makeIntroAudioAudible();
+      return;
+    }
+
+    if (typeof introScene.animate === 'function' && CSS.supports('clip-path', 'circle(1px at 1px 1px)')) {
+      const timing = {
+        duration: mobileSceneQuery.matches ? 820 : 1020,
+        easing: 'cubic-bezier(0.45, 0.02, 0.26, 1)',
+        fill: 'both',
+      };
+      introScene.classList.add('is-revealing');
+      Object.assign(introWave.style, {
+        left: `${x}px`,
+        top: `${y}px`,
+        width: `${2 * radius}px`,
+        height: `${2 * radius}px`,
+      });
+      introWave.hidden = false;
+      const reveal = introScene.animate([
+        { clipPath: `circle(0px at ${x}px ${y}px)` },
+        { clipPath: `circle(${radius}px at ${x}px ${y}px)` },
+      ], timing);
+      const rim = introWave.animate([
+        { transform: 'translate(-50%, -50%) scale(0)', opacity: 0.75 },
+        { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 1, offset: 0.4 },
+        { transform: 'translate(-50%, -50%) scale(0.82)', opacity: 0.92, offset: 0.82 },
+        { transform: 'translate(-50%, -50%) scale(1)', opacity: 0.36 },
+      ], timing);
+      introRevealAnimations = [reveal, rim];
+      introWaveCue?.start();
+      reveal.onfinish = () => {
+        if (introRevealAnimations[0] !== reveal) return;
+        hideEntryAfterReveal();
+        clearIntroReveal();
+      };
+    } else {
+      hideEntryAfterReveal();
+    }
+    makeIntroAudioAudible();
   }
 
   function finishIntro() {
     if (introFinished) return;
     introFinished = true;
     window.clearTimeout(introLoadFallbackTimer);
+    if (introFrameCallback) introVideo.cancelVideoFrameCallback?.(introFrameCallback);
+    introFrameCallback = 0;
+    clearIntroReveal();
     stopIntroSync();
-    entryScene.classList.remove('is-active', 'is-launching', 'is-dissolving');
-    entryScene.setAttribute('aria-hidden', 'true');
-    entryScene.inert = true;
+    introWaveCue?.dispose();
+    introWaveCue = undefined;
+    const hasVideoFrame = introScene.classList.contains('is-video-ready');
+    if (hasVideoFrame) {
+      hideEntryAfterReveal();
+      introScene.style.setProperty('--intro-exit-duration', `${introExitDuration}ms`);
+    } else {
+      entryScene.classList.remove('is-launching');
+      introScene.classList.remove('is-active', 'is-underlay');
+      introScene.setAttribute('aria-hidden', 'true');
+      introScene.inert = true;
+    }
     introVideo.pause();
     introAudio.pause();
     introAudio.muted = true;
     body.dataset.introAudio = 'complete';
-    revealScene(worldScene, 'world', introScene);
+    const outgoingScene = hasVideoFrame ? introScene : entryScene;
+    const fadeDuration = hasVideoFrame ? introExitDuration : sceneFadeDuration;
+    revealScene(worldScene, 'world', outgoingScene, fadeDuration);
     window.setTimeout(() => {
       identityInput.focus({ preventScroll: true });
     }, reducedMotion.matches ? 0 : sceneFocusDelay);
@@ -917,14 +1006,13 @@
       introAudio.removeAttribute('src');
       introVideo.load();
       introAudio.load();
-    }, reducedMotion.matches ? 0 : sceneFadeDuration + 250);
+    }, reducedMotion.matches ? 0 : fadeDuration + 250);
   }
 
   function beginIntroPlayback() {
     if (experienceStarting) return;
     experienceStarting = true;
     startExperienceButton.disabled = true;
-    entryScene.classList.add('is-launching');
     prepareWorldMedia();
 
     if (reducedMotion.matches) {
@@ -933,11 +1021,10 @@
       return;
     }
 
+    entryScene.classList.add('is-launching');
     prepareIntroMedia();
     introFinished = false;
-    introTransitionStarted = false;
     activeScene = 'intro';
-    body.dataset.scene = 'intro';
     introScene.inert = false;
     introScene.setAttribute('aria-hidden', 'false');
     introScene.classList.add('is-active', 'is-underlay');
@@ -965,6 +1052,12 @@
 
     const videoPlayback = introVideo.play();
     const audioPlayback = soundEnabled ? introAudio.play() : null;
+    if (soundEnabled) introWaveCue = window.createOpeningWaveCue?.(introVideo);
+    requestAnimationFrame(() => {
+      if (!introFinished && activeScene === 'intro' && !introScene.classList.contains('is-video-ready')) {
+        window.openingLiquidGlass?.beginGather(introOrigin());
+      }
+    });
 
     videoPlayback.then(() => {
       if (introFinished || activeScene !== 'intro') return;
@@ -972,8 +1065,6 @@
       if (!soundEnabled) body.dataset.introAudio = 'off';
       else if (!introAudioStarted) body.dataset.introAudio = 'starting';
       introScene.classList.add('is-playing');
-      if (introVideo.readyState >= 2) introScene.classList.add('is-video-ready');
-      startIntroTransition();
       makeIntroAudioAudible();
     }).catch(() => {
       if (introFinished || activeScene !== 'intro') return;
@@ -993,35 +1084,44 @@
     });
 
     introLoadFallbackTimer = window.setTimeout(() => {
-      if (!introVideoStarted && activeScene === 'intro') {
+      if (!introScene.classList.contains('is-video-ready') && activeScene === 'intro') {
         body.dataset.introVideo = 'timeout';
         finishIntro();
       }
     }, 12_000);
   }
 
-  introVideo.addEventListener('loadeddata', () => introScene.classList.add('is-video-ready'));
-  introVideo.addEventListener('canplay', () => introScene.classList.add('is-video-ready'));
   introVideo.addEventListener('playing', () => {
     if (introFinished || activeScene !== 'intro') return;
     introVideoStarted = true;
     introVideoWaiting = false;
     introLastVideoProgressAt = performance.now();
-    startIntroTransition();
+    introWaveCue?.resume();
+    introRevealAnimations.forEach((animation) => {
+      if (animation.playState === 'paused') animation.play();
+    });
+    if (!introScene.classList.contains('is-video-ready') && !introFrameCallback) {
+      if (typeof introVideo.requestVideoFrameCallback === 'function') {
+        introFrameCallback = introVideo.requestVideoFrameCallback(revealIntroFrame);
+      } else {
+        revealIntroFrame();
+      }
+    }
     makeIntroAudioAudible();
   });
-  ['waiting', 'seeking', 'pause'].forEach((eventName) => {
-    introVideo.addEventListener(eventName, () => {
-      if (introFinished || activeScene !== 'intro') return;
-      introVideoWaiting = true;
-      pauseIntroAudio();
+  function waitForIntroVideo() {
+    if (introFinished || activeScene !== 'intro') return;
+    introVideoWaiting = true;
+    introWaveCue?.pause();
+    introRevealAnimations.forEach((animation) => {
+      if (animation.playState === 'running') animation.pause();
     });
-  });
+    pauseIntroAudio();
+  }
+
+  ['waiting', 'seeking', 'pause'].forEach((eventName) => introVideo.addEventListener(eventName, waitForIntroVideo));
   introVideo.addEventListener('stalled', () => {
-    if (activeScene === 'intro' && !introFinished && introVideo.readyState < 3) {
-      introVideoWaiting = true;
-      pauseIntroAudio();
-    }
+    if (introVideo.readyState < 3) waitForIntroVideo();
   });
   introVideo.addEventListener('ended', finishIntro);
   introVideo.addEventListener('error', () => {
@@ -1054,6 +1154,7 @@
   });
   window.addEventListener('pagehide', () => {
     if (introFinished || activeScene !== 'intro') return;
+    introWaveCue?.pause();
     stopIntroSync();
     pauseIntroAudio();
     introVideo.pause();
