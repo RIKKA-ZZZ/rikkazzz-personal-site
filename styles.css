@@ -122,6 +122,10 @@ body {
 }
 
 body {
+  /* Every scene is position: fixed, so without this body is 0px tall. The Liquid Glass
+     gather paints the page from body, and skips a root with no size: it painted nothing. */
+  min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
   color: white;
 }
@@ -4581,7 +4585,11 @@ body[data-scene="intro"] .sound-switch {
 }
 
 .entry-title em {
-  color: transparent;
+  /* The outline comes from text-fill-color, so `color` stays free for the Liquid Glass
+     page snapshot: it paints text with `color` and has no text-stroke, and would
+     otherwise drop 边界 while the page leans in. A faint fill stands in for the outline. */
+  color: rgba(211, 244, 255, 0.24);
+  -webkit-text-fill-color: transparent;
   -webkit-text-stroke: 1px rgba(211, 244, 255, 0.82);
   text-shadow: -2px 0 10px rgba(55, 232, 255, 0.16), 2px 0 10px rgba(255, 79, 202, 0.14);
 }
@@ -4911,6 +4919,7 @@ body[data-scene="intro"] .sound-switch {
 }
 
 :root[data-theme="light"] .entry-title em {
+  color: rgba(32, 87, 111, 0.2);
   -webkit-text-stroke-color: rgba(32, 87, 111, 0.72);
   text-shadow: -2px 0 10px rgba(24, 172, 211, 0.18), 2px 0 10px rgba(98, 104, 210, 0.13);
 }
@@ -4999,6 +5008,37 @@ body[data-scene="entry"] .sound-switch {
   transform: scale(0.92);
   background: rgb(111 230 251 / 0.28);
   box-shadow: 0 0 13px 2px rgb(107 220 255 / 0.5), inset 0 1px rgb(228 254 255 / 0.72);
+}
+
+/* Loading arc around the arrow while the opening buffers (introLoadingDuration in app.js). */
+.entry-start-arrow::after {
+  position: absolute;
+  inset: -5px;
+  border: 1.5px solid transparent;
+  border-top-color: var(--entry-cyan);
+  border-right-color: color-mix(in srgb, var(--entry-pink) 55%, transparent);
+  border-radius: 50%;
+  opacity: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.entry-scene.is-launching .entry-start-arrow::after {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px var(--entry-cyan));
+  transition: opacity 240ms ease;
+  animation: entry-start-loading 820ms linear infinite;
+}
+
+@keyframes entry-start-loading {
+  to { transform: rotate(1turn); }
+}
+
+/* .is-activated (click feedback) replaces the whole animation list. Keep the finished
+   entrance in the list, or removing the class 520ms later replays entry-button-in and
+   the button vanishes during the loading pause. Values must match .entry-start. */
+.entry-scene .entry-start.is-activated {
+  animation: entry-button-in 720ms 720ms var(--ease) both, control-activate 480ms var(--ease) !important;
 }
 
 .entry-scene .entry-start[data-liquid-glass="webgl"] {

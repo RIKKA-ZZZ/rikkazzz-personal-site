@@ -23,6 +23,10 @@ function installButtonGlass() {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   canvas.className = 'entry-glass-surface';
+  // Inline, not only in styles.css: the engine sizes this canvas from the button's box,
+  // so if it ever lands in the button's grid flow (e.g. a stale cached stylesheet) the
+  // button grows, the canvas follows, and the loop never settles.
+  canvas.style.cssText = 'position:absolute;z-index:0;pointer-events:none;margin:0';
   canvas.setAttribute('aria-hidden', 'true');
   canvas.setAttribute('data-glass-skip', '');
   button.prepend(canvas);
@@ -72,7 +76,7 @@ function installButtonGlass() {
         },
       };
     },
-    drawn() { button.dataset.liquidGlass = 'webgl'; },
+    drawn() { if (button.dataset.liquidGlass !== 'webgl') button.dataset.liquidGlass = 'webgl'; },
     lost() { delete button.dataset.liquidGlass; canvas.remove(); },
   };
   button.addEventListener('pointerenter', () => { hovering = true; engine.wake(); });
@@ -93,6 +97,7 @@ function makeWave() {
   const renderer = new WaveRenderer(canvas, { alpha: true });
   if (!renderer.ok) return null;
   canvas.className = 'entry-wave-surface';
+  canvas.style.cssText = 'position:fixed;inset:0;z-index:2147483000;width:100%;height:100%;pointer-events:none;margin:0';
   canvas.setAttribute('aria-hidden', 'true');
   canvas.setAttribute('data-glass-skip', '');
   canvas.dataset.introLiquidWave = 'webgl';
@@ -106,7 +111,8 @@ function releaseGather() {
   gathering = undefined;
 }
 
-function beginGather(point) {
+// The lean builds over `ramp` ms (the loading pause) and then holds until reveal() takes over.
+function beginGather(point, ramp = 650) {
   if (reduced.matches || document.hidden) return;
   try {
     const field = leanPage(point, { keep: button, skip: skipped, span: Math.min(innerHeight * 0.93, 680) });
@@ -115,7 +121,7 @@ function beginGather(point) {
     gathering = { field, level: 0, frameId: 0 };
     function step(now) {
       if (gathering?.field !== field || !field.canvas.isConnected) return;
-      const t = clamp((now - start) / 650);
+      const t = clamp((now - start) / Math.max(ramp, 1));
       gathering.level = 1.05 * smooth(0, 1, t);
       field.lean(gathering.level, 0.62 * t);
       if (t < 1) gathering.frameId = requestAnimationFrame(step);

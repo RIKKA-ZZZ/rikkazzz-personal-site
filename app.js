@@ -62,6 +62,8 @@
   const sceneMaterializeDuration = balancedPerformanceMode ? 720 : 2200;
   const sceneFocusDelay = balancedPerformanceMode ? 440 : 1380;
   const introExitDuration = 460;
+  // Pause between pressing 开始连接 and the wave: the page leans in while the film buffers.
+  const introLoadingDuration = 1500;
 
   body.dataset.performance = balancedPerformanceMode ? 'balanced' : 'full';
 
@@ -152,6 +154,7 @@
   let introSyncTimer;
   let introLoadFallbackTimer;
   let introFrameCallback = 0;
+  let introStartTimer = 0;
   let introRevealAnimations = [];
   let cancelLiquidReveal;
   let introWaveCue;
@@ -973,6 +976,8 @@
     if (introFinished) return;
     introFinished = true;
     window.clearTimeout(introLoadFallbackTimer);
+    window.clearTimeout(introStartTimer);
+    introStartTimer = 0;
     if (introFrameCallback) introVideo.cancelVideoFrameCallback?.(introFrameCallback);
     introFrameCallback = 0;
     clearIntroReveal();
@@ -1021,10 +1026,26 @@
       return;
     }
 
+    // Work that needs the click's user activation happens now: loading the media
+    // and opening the wave cue's AudioContext. Playback waits for the loading pause.
     entryScene.classList.add('is-launching');
     prepareIntroMedia();
     introFinished = false;
     activeScene = 'intro';
+    introWaveCue?.dispose();
+    introWaveCue = soundEnabled ? window.createOpeningWaveCue?.(introVideo) : undefined;
+    requestAnimationFrame(() => {
+      if (!introFinished && activeScene === 'intro' && !introScene.classList.contains('is-video-ready')) {
+        window.openingLiquidGlass?.beginGather(introOrigin(), introLoadingDuration);
+      }
+    });
+    window.clearTimeout(introStartTimer);
+    introStartTimer = window.setTimeout(startIntroPlayback, introLoadingDuration);
+  }
+
+  function startIntroPlayback() {
+    introStartTimer = 0;
+    if (introFinished || activeScene !== 'intro') return;
     introScene.inert = false;
     introScene.setAttribute('aria-hidden', 'false');
     introScene.classList.add('is-active', 'is-underlay');
@@ -1052,12 +1073,8 @@
 
     const videoPlayback = introVideo.play();
     const audioPlayback = soundEnabled ? introAudio.play() : null;
-    if (soundEnabled) introWaveCue = window.createOpeningWaveCue?.(introVideo);
-    requestAnimationFrame(() => {
-      if (!introFinished && activeScene === 'intro' && !introScene.classList.contains('is-video-ready')) {
-        window.openingLiquidGlass?.beginGather(introOrigin());
-      }
-    });
+    // Sound switched on during the loading pause.
+    if (soundEnabled && !introWaveCue) introWaveCue = window.createOpeningWaveCue?.(introVideo);
 
     videoPlayback.then(() => {
       if (introFinished || activeScene !== 'intro') return;
@@ -1142,8 +1159,9 @@
     body.dataset.introAudio = soundEnabled ? 'waiting' : 'off';
   });
 
+  // During the loading pause nothing is playing yet; startIntroPlayback starts it.
   document.addEventListener('visibilitychange', () => {
-    if (introFinished || activeScene !== 'intro') return;
+    if (introFinished || activeScene !== 'intro' || introStartTimer) return;
     if (document.hidden) {
       pauseIntroAudio();
       introVideo.pause();
@@ -1153,14 +1171,14 @@
     }
   });
   window.addEventListener('pagehide', () => {
-    if (introFinished || activeScene !== 'intro') return;
+    if (introFinished || activeScene !== 'intro' || introStartTimer) return;
     introWaveCue?.pause();
     stopIntroSync();
     pauseIntroAudio();
     introVideo.pause();
   });
   window.addEventListener('pageshow', (event) => {
-    if (!event.persisted || introFinished || activeScene !== 'intro') return;
+    if (!event.persisted || introFinished || activeScene !== 'intro' || introStartTimer) return;
     introLastVideoProgressAt = performance.now();
     introSyncTimer = window.setInterval(syncIntroAudio, 250);
     if (!document.hidden) introVideo.play().catch(() => { if (!introFinished) finishIntro(); });

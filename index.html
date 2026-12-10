@@ -17,13 +17,13 @@
         } catch {}
       })();
     </script>
-    <link rel="stylesheet" href="./styles.css">
-    <link rel="stylesheet" href="./mobile.css">
-    <script src="./mobile.js" defer></script>
-    <script src="./wave-cue.js" defer></script>
-    <script src="./app.js" defer></script>
-    <script src="./liquid-intro.mjs" type="module"></script>
-    <script src="./performance.js" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=20261210">
+    <link rel="stylesheet" href="./mobile.css?v=20261210">
+    <script src="./mobile.js?v=20261210" defer></script>
+    <script src="./wave-cue.js?v=20261210" defer></script>
+    <script src="./app.js?v=20261210" defer></script>
+    <script src="./liquid-intro.mjs?v=20261210" type="module"></script>
+    <script src="./performance.js?v=20261210" defer></script>
   </head>
   <body data-scene="entry">
     <svg class="ui-shape-defs" width="0" height="0" aria-hidden="true" focusable="false">
@@ -45,9 +45,9 @@
     <main class="reality-app" id="app">
       <section class="scene entry-scene is-active" id="entry-scene" aria-label="个人现实启动界面">
         <div class="entry-sweep" aria-hidden="true"></div>
-        <div class="entry-grid" aria-hidden="true"></div>
-        <div class="entry-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="entry-particles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="entry-grid" aria-hidden="true" data-glass-skip></div>
+        <div class="entry-orbit" aria-hidden="true" data-glass-skip><span></span><span></span><span></span></div>
+        <div class="entry-particles" aria-hidden="true" data-glass-skip><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
         <header class="entry-header">
           <div class="entry-brand"><i aria-hidden="true"></i><span>RIKKAzzz // PERSONAL REALITY</span></div>
