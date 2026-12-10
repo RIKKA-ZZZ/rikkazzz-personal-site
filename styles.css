@@ -203,67 +203,9 @@ input:focus-visible {
 }
 
 .intro-scene {
+  z-index: 20;
   overflow: hidden;
   background: #000;
-}
-
-.intro-scene.is-active {
-  z-index: 20;
-}
-
-.intro-scene.is-active.is-revealing {
-  z-index: 31;
-  transition: none;
-}
-
-.intro-scene.is-dissolving {
-  transition-duration: var(--intro-exit-duration);
-  transition-timing-function: ease-in-out;
-  pointer-events: none;
-}
-
-.entry-wave-surface {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.entry-glass-surface {
-  position: absolute;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.intro-wave {
-  position: fixed;
-  z-index: 32;
-  border: 2px solid rgb(224 252 255 / 0.98);
-  border-radius: 50%;
-  box-shadow:
-    0 0 9px 2px rgb(86 218 251 / 0.8),
-    0 0 26px 5px rgb(117 143 242 / 0.33),
-    inset 0 0 14px 3px rgb(87 206 251 / 0.42);
-  pointer-events: none;
-}
-
-@supports (mask-composite: exclude) {
-  .intro-wave::before {
-    position: absolute;
-    inset: -7px;
-    padding: 13px;
-    border-radius: inherit;
-    background: conic-gradient(from 28deg,
-      rgb(174 248 255 / 0.08), rgb(125 232 252 / 0.68) 52deg,
-      rgb(155 216 255 / 0.16) 105deg, rgb(181 165 251 / 0.48) 161deg,
-      rgb(119 221 248 / 0.09) 232deg, rgb(155 245 255 / 0.6) 302deg,
-      rgb(174 248 255 / 0.08));
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
-    content: "";
-  }
 }
 
 .intro-copy {
@@ -419,6 +361,7 @@ input:focus-visible {
   object-fit: cover;
   background: #000;
   opacity: 0;
+  transition: opacity 220ms ease;
   pointer-events: none;
 }
 
@@ -4769,7 +4712,7 @@ body[data-scene="intro"] .sound-switch {
   border: 1px solid rgba(115, 222, 249, 0.42);
   border-radius: 50%;
   box-shadow: -2px 0 8px rgba(55, 232, 255, 0.16), 2px 0 8px rgba(255, 79, 202, 0.1);
-  transition: transform 220ms var(--ease), background 220ms ease, box-shadow 180ms ease;
+  transition: transform 220ms var(--ease), background 220ms ease;
 }
 
 .entry-start:hover .entry-start-arrow {
@@ -4987,31 +4930,30 @@ body[data-scene="entry"] .sound-switch {
   transform: translateY(-12px) scale(0.92);
 }
 
-.entry-scene.is-launching .entry-start {
-  border-color: var(--entry-cyan);
-  box-shadow:
-    0 4px 18px rgb(54 167 211 / 0.3),
-    0 0 22px rgb(113 191 255 / 0.36),
-    inset 0 1px rgb(222 251 255 / 0.86);
+.entry-scene.is-launching .entry-title {
+  animation: entry-title-launch 680ms cubic-bezier(0.2, 0.78, 0.2, 1) both;
 }
 
-.entry-scene.is-launching .entry-start-arrow {
-  transform: scale(0.92);
-  background: rgb(111 230 251 / 0.28);
-  box-shadow: 0 0 13px 2px rgb(107 220 255 / 0.5), inset 0 1px rgb(228 254 255 / 0.72);
+.entry-scene.is-launching .entry-title::before {
+  animation: entry-cut-launch 620ms ease-out both;
 }
 
-.entry-scene .entry-start[data-liquid-glass="webgl"] {
-  overflow: visible;
-  border-color: transparent;
-  border-radius: 999px;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
+.entry-scene.is-launching .entry-eyebrow,
+.entry-scene.is-launching .entry-description,
+.entry-scene.is-launching .entry-start,
+.entry-scene.is-launching .entry-header,
+.entry-scene.is-launching .entry-status,
+.entry-scene.is-launching .entry-footer {
+  opacity: 0;
+  filter: blur(7px);
+  transform: translateY(-8px) scale(0.97);
+  transition: opacity 360ms ease, filter 360ms ease, transform 480ms var(--ease);
 }
 
-.entry-start[data-liquid-glass="webgl"]::before {
-  display: none;
+.entry-scene.is-launching .entry-orbit {
+  opacity: 0;
+  transform: translate(-50%, -50%) rotateX(78deg) rotateZ(40deg) scale(1.34);
+  transition: opacity 600ms ease, transform 720ms cubic-bezier(0.2, 0.72, 0.2, 1);
 }
 
 /* Percentages of the 220% layer: background-position 145% → -145% moved the band
@@ -5083,7 +5025,7 @@ body[data-scene="entry"] .sound-switch {
 
 @keyframes entry-button-in {
   from { opacity: 0; filter: blur(8px); clip-path: inset(0 50%); transform: translate3d(0, 13px, -45px); }
-  to { opacity: 1; filter: none; clip-path: inset(-18px round 999px); transform: translateZ(34px); }
+  to { opacity: 1; filter: none; clip-path: inset(0); transform: translateZ(34px); }
 }
 
 /* background-position 150% → -150% on a 240% image moved the tiles 4.2 button
@@ -5096,6 +5038,18 @@ body[data-scene="entry"] .sound-switch {
 @keyframes entry-particle {
   0%, 100% { opacity: 0.14; transform: rotate(45deg) translate3d(0, 7px, 0) scale(0.7); }
   50% { opacity: 0.76; transform: rotate(135deg) translate3d(4px, -10px, 60px) scale(1.15); }
+}
+
+@keyframes entry-title-launch {
+  0% { opacity: 1; filter: none; clip-path: inset(0); transform: translateZ(0) scale(1); }
+  38% { opacity: 1; filter: brightness(1.45) saturate(1.7); clip-path: inset(43% 0 41%); transform: translateZ(70px) scaleX(1.03); }
+  100% { opacity: 0; filter: blur(15px) brightness(2); clip-path: inset(49% 0 48%); transform: translateZ(170px) scaleX(1.14); }
+}
+
+@keyframes entry-cut-launch {
+  0% { opacity: 0.4; transform: translateX(-50%) scaleX(0.1); }
+  42% { opacity: 1; height: 2px; box-shadow: 0 0 18px var(--entry-cyan), 0 0 32px var(--entry-pink); transform: translateX(-50%) scaleX(1.2); }
+  100% { opacity: 0; height: 8px; filter: blur(3px); transform: translateX(-50%) scaleX(1.7); }
 }
 
 @keyframes entry-theme-switch-in {
